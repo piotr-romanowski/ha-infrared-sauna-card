@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<!-- Simulated sauna. Open with no hash to run the checks, or with #heat / #off / #ready to look at the card.
+     Options: &theme=light, &lang=pl, &only=card, &only=tile -->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>infrared-sauna-card test</title>
+<style>body{margin:0;padding:16px;background:#101215;font-family:Roboto,"Segoe UI",sans-serif;--primary-text-color:#e4e4e7;--secondary-text-color:#a0a2ae;--card-background-color:#23242b;--divider-color:#3a3b44;--primary-color:#e08a00}
+body.light{background:#f1f3f5;--primary-text-color:#212121;--secondary-text-color:#66686f;--card-background-color:#fff;--divider-color:#0000001f;--primary-color:#0b7fc2}
+#o{color:var(--primary-text-color);white-space:pre-wrap;font-size:13px}</style>
+<home-assistant></home-assistant><div id="c"></div><pre id="o"></pre>
+<script>customElements.define('ha-card', class extends HTMLElement { connectedCallback() { this.style.cssText = 'display:block;background:var(--card-background-color);border-radius:12px'; } }); // stand-in for the HA element</script>
+<script src="../dist/infrared-sauna-card.js"></script>
+<script>
+const HA = document.querySelector('home-assistant'), Card = customElements.get('infrared-sauna-card');
+const FULL = { entity: 'climate.sauna', power_entity: 'switch.sauna_power', timer_entity: 'number.sauna_timer', light_entity: 'light.sauna_ceiling', color_light_entity: 'light.sauna_color' };
+const HS = { white: [0, 0], purple: [271.1, 81], blue: [240, 100], cyan: [180, 100], green: [120, 100], yellow: [60, 100], red: [0, 100], orange: [38.8, 100], magenta: [300, 100] };
+const w = ms => new Promise(r => setTimeout(r, ms));
+// One simulated sauna with its own cards. It behaves like the real one: heating wakes the cabin, waking resets the lights.
+function sim({ lang = 'en', unit = '°C', tf = '24', D = {}, attrs = {}, led = {} } = {}) {
+  const S = { calls: [], cards: [], fail: false, dead: false, since: new Date().toISOString(), D: { pw: false, heat: false, temp: 48, cur: 38, min: 9, lamp: false, col: 'white', ...D } }, d = S.D;
+  const states = () => { const u = S.dead ? 'unavailable' : 0; return {
+    'climate.sauna': { state: u || (d.heat ? (attrs.hvac_modes?.[1] || 'heat') : 'off'), attributes: { temperature: d.temp, current_temperature: d.cur, min_temp: 30, max_temp: 65, hvac_modes: ['off', 'heat'], ...attrs } },
+    'switch.sauna_power': { state: u || (d.pw ? 'on' : 'off'), attributes: {} },
+    'light.sauna_ceiling': { state: u || (d.lamp ? 'on' : 'off'), attributes: { supported_color_modes: ['onoff'] } },
+    'light.sauna_color': { state: u || (d.pw && d.col !== 'off' ? 'on' : 'off'), attributes: { supported_color_modes: ['hs'], effect_list: ['off', 'Scroll', 'White'], ...(d.pw && d.col !== 'off' && { effect: d.col === 'rainbow' ? 'Scroll' : d.col, hs_color: HS[d.col] || [0, 0] }), ...led } },
+    'number.sauna_timer': { state: u || String(d.min), last_changed: S.since, attributes: { min: 1, max: 60, unit_of_measurement: 'min' } } }; };
+  const wake = () => { if (!d.pw) { d.pw = true; d.lamp = true; d.col = 'white'; } };
+  const svc = async (dom, s, a) => {
+    const v = a.temperature ?? a.value ?? a.effect ?? a.hvac_mode ?? a.hs_color; S.calls.push(`${dom}.${s}${v == null ? '' : '=' + v}`);
+    if (S.fail) throw new Error('refused'); await w(150);
+    if (s === 'set_hvac_mode') { if (a.hvac_mode === 'off') d.heat = false; else { wake(); d.heat = true; } }
+    else if (s === 'set_temperature') { if (d.pw) d.temp = a.temperature; }
+    else if (s === 'set_value') { d.min = a.value; S.since = new Date().toISOString(); }
+    else if (dom === 'switch') { if (s === 'turn_on') wake(); else d.pw = d.heat = d.lamp = false; }
+    else if (a.entity_id.includes('ceiling')) d.lamp = s === 'turn_on';
+    else { wake(); d.col = s === 'turn_off' ? 'off' : a.effect ? 'rainbow' : a.hs_color ? Object.keys(HS).find(k => Math.abs(HS[k][0] - a.hs_color[0]) < 2 && Math.abs(HS[k][1] - a.hs_color[1]) < 2) : 'white'; }
+    setTimeout(S.push, 300);
+  };
+  S.hass = () => ({ states: states(), callService: svc, language: lang, locale: { language: lang, time_format: tf }, config: { unit_system: { temperature: unit } } });
+  S.push = () => { const h = S.hass(); HA.hass = h; S.cards.forEach(c => { c.hass = h; }); };
+  S.add = c => { const e = document.createElement('infrared-sauna-card'); e.setConfig(c); document.getElementById('c').append(e); S.cards.push(e); S.push(); return e; };
+  return S;
+}
+const out = [], ok = (n, v, want) => { const a = JSON.stringify(v), b = JSON.stringify(want); out.push(a === b ? 'OK  ' + n : `BAD ${n}: got ${a}, want ${b}`); };
+const $ = (c, id) => c.shadowRoot.getElementById(id), txt = (c, id) => $(c, id).textContent;
+const shown = e => { for (let n = e; n && n.nodeType === 1; n = n.parentNode) if (n.hidden) return false; return true; };
+const hold = async c => { $(c, 'go').dispatchEvent(new PointerEvent('pointerdown', { button: 0 })); await w(1200); };
+const slide = (c, k, v, done = true) => { $(c, k).value = v; $(c, k).dispatchEvent(new Event('input')); if (done) $(c, k).dispatchEvent(new Event('change')); };
+const swatches = c => [...$(c, 'sw').children].filter(b => !b.hidden).length;
+const thrown = c => { try { document.createElement('infrared-sauna-card').setConfig(c); return ''; } catch (e) { return e.message; } };
+
+async function full() {
+  const S = sim(), D = S.D, K = S.add(FULL), L = S.add({ ...FULL, layout: 'tile' }), calls = S.calls;
+  ok('off', [txt(K, 'state'), txt(L, 'tsub')], ['Off', 'Off']);
+  $(K, 'sess').children[1].click(); $(K, 'sw').children[1].click(); $(K, 'lamp').click();
+  ok('choices while off send nothing', calls, []); ok('choices are shown', [txt(K, 'mino'), txt(K, 'tempo'), txt(K, 'cname')], ['25 min', '60°C', 'Purple']);
+  $(K, 'go').dispatchEvent(new PointerEvent('pointerdown', { button: 0 })); await w(400); $(K, 'go').dispatchEvent(new PointerEvent('pointerup')); await w(900); ok('short tap does nothing', calls, []);
+  await hold(K); ok('controls blocked while starting', $(K, 'go').disabled, true); await w(9000);
+  ok('started', { ...D }, { pw: true, heat: true, temp: 60, cur: 38, min: 25, lamp: false, col: 'purple' });
+  ok('order of commands', calls, ['climate.set_hvac_mode=heat', 'climate.set_temperature=60', 'number.set_value=25', 'light.turn_on=271,81', 'light.turn_off']); ok('no message', $(K, 'msg').hidden, true);
+  D.min = 24; S.push(); ok('slider follows the timer', [$(K, 'min').value, txt(K, 'left')], ['24', '24']); ok('tile', txt(L, 'tsub'), 'Heating to 60°, 24 min left');
+  calls.length = 0; slide(K, 'min', 40, false); D.min = 23; S.push(); ok('held slider stays', [$(K, 'min').value, calls.length], ['40', 0]); $(K, 'min').dispatchEvent(new Event('change')); await w(700); ok('sent once on release', [calls, D.min], [['number.set_value=40'], 40]);
+  D.cur = 60; S.push(); ok('ready', txt(K, 'state'), 'Ready'); D.cur = 59; S.push(); ok('ready holds at -1', txt(K, 'state'), 'Ready'); D.min = 4; S.push(); ok('ending', txt(K, 'state'), 'Session is ending');
+  for (const [i, c] of ['white', 'purple', 'blue', 'cyan', 'green', 'yellow', 'red', 'rainbow', 'orange', 'magenta', 'off'].entries()) { $(K, 'sw').children[i].click(); await w(700); ok('color ' + c, [D.col, $(K, 'sw').children[i].getAttribute('aria-pressed')], [c, 'true']); }
+  $(K, 'ht').click(); await w(900); ok('heating off keeps the cabin', [D.pw, D.heat, txt(K, 'state')], [true, false, 'Cabin on']);
+  $(K, 'ht').click(); await w(9000); $(K, 'end').click(); await w(900); ok('end session', [D.pw, D.heat, txt(K, 'state')], [false, false, 'Off']);
+  calls.length = 0; $(K, 'pw').click(); await w(9000); ok('cabin alone does not heat', [D.pw, D.heat, calls.some(c => c.includes('hvac'))], [true, false, false]);
+  $(K, 'ht').click(); await w(9000); D.pw = D.heat = D.lamp = false; D.min = 1; S.push(); ok('timer end', txt(K, 'state'), 'Off');
+  S.fail = true; $(K, 'pw').click(); await w(1000); ok('error shown', [$(K, 'msg').hidden, $(K, 'pw').disabled], [false, false]); S.fail = false;
+  S.dead = true; S.push(); ok('unavailable', [txt(K, 'state'), $(K, 'go').disabled, txt(L, 'tsub')], ['Unavailable', true, 'Unavailable']);
+}
+async function minimal() {
+  const S = sim({ led: {} }), D = S.D, K = S.add({ entity: 'climate.sauna' }), L = S.add({ entity: 'climate.sauna', layout: 'tile', name: '<b>x</b>' });
+  ok('climate only: unused parts hidden', ['pw', 'ht', 'min', 'lamp', 'sw', 'sess', 'temp', 'go'].map(i => shown($(K, i))), [false, false, false, false, false, false, true, true]);
+  slide(K, 'temp', 55); await hold(K); await w(9000); ok('climate only: start', [D.heat, D.temp, S.calls], [true, 55, ['climate.set_hvac_mode=heat', 'climate.set_temperature=55']]);
+  ok('climate only: running', [txt(K, 'state'), shown($(K, 'time')), shown($(K, 'end')), txt(L, 'tsub'), $(K, 'msg').hidden], ['Heating up', false, true, 'Heating to 55°', true]);
+  $(K, 'end').click(); await w(900); ok('climate only: end', [D.heat, S.calls.at(-1)], [false, 'climate.set_hvac_mode=off']); ok('name is escaped', L.shadowRoot.querySelector('.tile b').textContent, '<b>x</b>');
+}
+async function variants() {
+  const F = sim({ unit: '°F', lang: 'en-US', tf: '12', attrs: { min_temp: 86, max_temp: 150, target_temp_step: 1 }, D: { temp: 120, cur: 90 } }), K = F.add(FULL);
+  ok('Fahrenheit', [txt(K, 'hi'), K.shadowRoot.querySelector('#sess span').textContent], ['150°F', '140°, 15 min']); ok('12-hour clock', /[AP]M$/.test(txt(K, 'until')), true);
+  const P = sim({ lang: 'pl' }), Q = P.add(FULL); ok('Polish', [txt(Q, 'state'), txt(Q, 'gol'), $(Q, 'sess').children[0].querySelector('b').textContent], ['Wyłączona', 'Przytrzymaj, aby rozpocząć sesję', 'Krótka']); ok('24-hour clock', /^koniec o \d{1,2}:\d\d$/.test(txt(Q, 'until')), true);
+  P.cards[0].hass = { ...P.hass(), language: 'en', locale: { language: 'en' } }; ok('language change', txt(Q, 'state'), 'Off');
+  const U = sim({ lang: 'xx' }); ok('unknown language uses English', txt(U.add(FULL), 'state'), 'Off');
+  const N = sim({ led: { effect_list: undefined } }); ok('no rainbow effect', swatches(N.add(FULL)), 10); const O = sim({ led: { supported_color_modes: ['brightness'], effect_list: undefined } }); ok('light without colors', swatches(O.add(FULL)), 2);
+  ok('all swatches', swatches(sim().add(FULL)), 11);
+  const M = sim({ attrs: { hvac_modes: ['off', 'heat_cool'] } }), X = M.add({ ...FULL, sessions: [{ name: '<i>A</i>', temperature: 90, minutes: 90 }, { name: 'B', minutes: 5 }] });
+  ok('own sessions', [...$(X, 'sess').children].map(b => b.textContent), ['<i>A</i>90°, 90 min', 'B5 min']); $(X, 'sess').children[0].click(); ok('limits respected', [txt(X, 'tempo'), txt(X, 'mino')], ['65°C', '60 min']);
+  await hold(X); await w(9000); ok('other heating mode', [M.calls[0], txt(X, 'state')], ['climate.set_hvac_mode=heat_cool', 'Heating up']);
+  ok('config errors', [thrown({}), thrown({ entity: 'switch.x' }), thrown({ entity: 'climate.x', layout: 'big' }), thrown({ entity: 'climate.x', sessions: {} })].map(m => m.startsWith('infrared-sauna-card:')), [true, true, true, true]);
+  const h = sim().hass(); h.entities = Object.fromEntries(Object.keys(h.states).map(e => [e, { device_id: 'd1' }])); h.states['climate.living_room'] = h.states['climate.sauna']; ok('suggested configuration', Card.getStubConfig(h), FULL); ok('no climate entity', Card.getStubConfig({ states: {} }), { entity: '' });
+  const f = Card.getConfigForm(), names = f.schema.map(s => s.name); ok('editor has a label for every field', names.filter(n => !f.computeLabel({ name: n })), []);
+  const keys = (o, p = '') => Object.entries(o).flatMap(([k, v]) => typeof v === 'object' ? keys(v, p + k + '.') : [p + k]).sort(); ok('translations complete', keys(Card.translations.en), keys(Card.translations.pl));
+}
+(async () => {
+  const q = new URLSearchParams('mode=' + location.hash.slice(1)), mode = q.get('mode'); document.body.className = q.get('theme') || '';
+  if (mode) {
+    const S = sim({ lang: q.get('lang') || 'en', D: mode === 'off' ? {} : { pw: true, heat: true, lamp: true, temp: 60, cur: mode === 'ready' ? 60 : 47, min: mode === 'ready' ? 12 : 21, col: 'blue' } });
+    if (q.get('only') !== 'tile') S.add(FULL); if (q.get('only') !== 'card') S.add({ ...FULL, layout: 'tile' }).style.marginTop = '12px'; return;
+  }
+  const part = async f => { try { await f(); } catch (e) { out.push('BAD ' + f.name + ' crashed: ' + e.stack); } document.getElementById('c').textContent = ''; };
+  await part(full); await part(minimal); await part(variants);
+  document.getElementById('o').textContent = out.join('\n') + '\nDONE';
+  if (location.search === '?report') await fetch('/report', { method: 'POST', body: out.join('\n') });
+})();
+</script>
