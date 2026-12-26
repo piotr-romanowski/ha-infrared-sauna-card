@@ -12,30 +12,39 @@ body.light{background:#f1f3f5;--primary-text-color:#212121;--secondary-text-colo
 const HA = document.querySelector('home-assistant'), Card = customElements.get('infrared-sauna-card');
 const FULL = { entity: 'climate.sauna', power_entity: 'switch.sauna_power', timer_entity: 'number.sauna_timer', light_entity: 'light.sauna_ceiling', color_light_entity: 'light.sauna_color' };
 const HS = { white: [0, 0], purple: [271.1, 81], blue: [240, 100], cyan: [180, 100], green: [120, 100], yellow: [60, 100], red: [0, 100], orange: [38.8, 100], magenta: [300, 100] };
+const named = hs => Object.keys(HS).find(k => Math.abs(HS[k][0] - hs[0]) < 2 && Math.abs(HS[k][1] - hs[1]) < 2);
 const w = ms => new Promise(r => setTimeout(r, ms));
-// One simulated sauna with its own cards. It behaves like the real one: heating wakes the cabin, waking resets the lights.
+// One simulated sauna with its own cards. It behaves like the real one: heating wakes the cabin, waking resets the lights,
+// and a setting sent right after another command or right after the start is lost. Home Assistant still shows it as set
+// for 5 seconds, and longer if nothing refreshes the entity.
 function sim({ lang = 'en', unit = '°C', tf = '24', D = {}, attrs = {}, led = {} } = {}) {
-  const S = { calls: [], cards: [], fail: false, dead: false, since: new Date().toISOString(), D: { pw: false, heat: false, temp: 48, cur: 38, min: 9, lamp: false, col: 'white', ...D } }, d = S.D;
-  const states = () => { const u = S.dead ? 'unavailable' : 0; return {
+  const S = { calls: [], cards: [], fail: false, dead: false, lose: 0, sent: 0, woke: 0, fake: {}, since: new Date().toISOString(), D: { pw: false, heat: false, temp: 48, cur: 38, min: 9, lamp: false, col: 'white', ...D } }, d = S.D;
+  const states = () => { const u = S.dead ? 'unavailable' : 0, real = S.D, d = { ...real, ...Object.fromEntries(Object.entries(S.fake).map(([k, f]) => [k, f.v])) }; return {
     'climate.sauna': { state: u || (d.heat ? (attrs.hvac_modes?.[1] || 'heat') : 'off'), attributes: { temperature: d.temp, current_temperature: d.cur, min_temp: 30, max_temp: 65, hvac_modes: ['off', 'heat'], ...attrs } },
     'switch.sauna_power': { state: u || (d.pw ? 'on' : 'off'), attributes: {} },
     'light.sauna_ceiling': { state: u || (d.lamp ? 'on' : 'off'), attributes: { supported_color_modes: ['onoff'] } },
     'light.sauna_color': { state: u || (d.pw && d.col !== 'off' ? 'on' : 'off'), attributes: { supported_color_modes: ['hs'], effect_list: ['off', 'Scroll', 'White'], ...(d.pw && d.col !== 'off' && { effect: d.col === 'rainbow' ? 'Scroll' : d.col, hs_color: HS[d.col] || [0, 0] }), ...led } },
     'number.sauna_timer': { state: u || String(d.min), last_changed: S.since, attributes: { min: 1, max: 60, unit_of_measurement: 'min' } } }; };
-  const wake = () => { if (!d.pw) { d.pw = true; d.lamp = true; d.col = 'white'; } };
+  const wake = () => { if (!d.pw) { S.woke = Date.now(); d.pw = true; d.lamp = true; d.col = 'white'; } };
   const svc = async (dom, s, a) => {
+    if (s === 'update_entity') { S.push(); return; }
     const v = a.temperature ?? a.value ?? a.effect ?? a.hvac_mode ?? a.hs_color; S.calls.push(`${dom}.${s}${v == null ? '' : '=' + v}`);
-    if (S.fail) throw new Error('refused'); await w(150);
+    if (S.fail) throw new Error('refused');
+    const set = s === 'set_temperature' ? ['temp', v] : s === 'set_value' ? ['min', v] : dom === 'light' ? (a.entity_id.includes('ceiling') ? ['lamp', s === 'turn_on'] : ['col', s === 'turn_off' ? 'off' : a.effect ? 'rainbow' : a.hs_color ? named(a.hs_color) : 'white']) : 0;
+    const early = Date.now() - S.sent < 400; S.sent = Date.now();
+    if (set && (early || Date.now() - S.woke < 3500 || S.lose-- > 0)) { S.fake[set[0]] = { v: set[1], t: Date.now() }; S.push(); return; }
+    if (set) delete S.fake[set[0]];
+    await w(150);
     if (s === 'set_hvac_mode') { if (a.hvac_mode === 'off') d.heat = false; else { wake(); d.heat = true; } }
     else if (s === 'set_temperature') { if (d.pw) d.temp = a.temperature; }
     else if (s === 'set_value') { d.min = a.value; S.since = new Date().toISOString(); }
     else if (dom === 'switch') { if (s === 'turn_on') wake(); else d.pw = d.heat = d.lamp = false; }
     else if (a.entity_id.includes('ceiling')) d.lamp = s === 'turn_on';
-    else { wake(); d.col = s === 'turn_off' ? 'off' : a.effect ? 'rainbow' : a.hs_color ? Object.keys(HS).find(k => Math.abs(HS[k][0] - a.hs_color[0]) < 2 && Math.abs(HS[k][1] - a.hs_color[1]) < 2) : 'white'; }
+    else { wake(); d.col = set[1]; }
     setTimeout(S.push, 300);
   };
   S.hass = () => ({ states: states(), callService: svc, language: lang, locale: { language: lang, time_format: tf }, config: { unit_system: { temperature: unit } } });
-  S.push = () => { const h = S.hass(); HA.hass = h; S.cards.forEach(c => { c.hass = h; }); };
+  S.push = () => { for (const k in S.fake) if (Date.now() - S.fake[k].t > 5000) delete S.fake[k]; const h = S.hass(); HA.hass = h; S.cards.forEach(c => { c.hass = h; }); };
   S.add = c => { const e = document.createElement('infrared-sauna-card'); e.setConfig(c); document.getElementById('c').append(e); S.cards.push(e); S.push(); return e; };
   return S;
 }
@@ -52,27 +61,37 @@ async function full() {
   ok('off', [txt(K, 'state'), txt(L, 'tsub')], ['Off', 'Off']);
   $(K, 'sess').children[1].click(); $(K, 'sw').children[1].click(); $(K, 'lamp').click();
   ok('choices while off send nothing', calls, []); ok('choices are shown', [txt(K, 'mino'), txt(K, 'tempo'), txt(K, 'cname')], ['25 min', '60°C', 'Purple']);
-  $(K, 'go').dispatchEvent(new PointerEvent('pointerdown', { button: 0 })); await w(400); $(K, 'go').dispatchEvent(new PointerEvent('pointerup')); await w(900); ok('short tap does nothing', calls, []);
-  await hold(K); ok('controls blocked while starting', $(K, 'go').disabled, true); await w(9000);
+  $(K, 'go').dispatchEvent(new PointerEvent('pointerdown', { button: 0 })); await w(400); $(K, 'go').dispatchEvent(new PointerEvent('pointerup')); await w(1600); ok('short tap does nothing', calls, []);
+  await hold(K); ok('controls blocked while starting', $(K, 'go').disabled, true); await w(20000);
   ok('started', { ...D }, { pw: true, heat: true, temp: 60, cur: 38, min: 25, lamp: false, col: 'purple' });
   ok('order of commands', calls, ['climate.set_hvac_mode=heat', 'climate.set_temperature=60', 'number.set_value=25', 'light.turn_on=271,81', 'light.turn_off']); ok('no message', $(K, 'msg').hidden, true);
   D.min = 24; S.push(); ok('slider follows the timer', [$(K, 'min').value, txt(K, 'left')], ['24', '24']); ok('tile', txt(L, 'tsub'), 'Heating to 60°, 24 min left');
-  calls.length = 0; slide(K, 'min', 40, false); D.min = 23; S.push(); ok('held slider stays', [$(K, 'min').value, calls.length], ['40', 0]); $(K, 'min').dispatchEvent(new Event('change')); await w(700); ok('sent once on release', [calls, D.min], [['number.set_value=40'], 40]);
+  calls.length = 0; slide(K, 'min', 40, false); D.min = 23; S.push(); ok('held slider stays', [$(K, 'min').value, calls.length], ['40', 0]); $(K, 'min').dispatchEvent(new Event('change')); await w(1600); ok('sent once on release', [calls, D.min], [['number.set_value=40'], 40]);
   D.cur = 60; S.push(); ok('ready', txt(K, 'state'), 'Ready'); D.cur = 59; S.push(); ok('ready holds at -1', txt(K, 'state'), 'Ready'); D.min = 4; S.push(); ok('ending', txt(K, 'state'), 'Session is ending');
-  for (const [i, c] of ['white', 'purple', 'blue', 'cyan', 'green', 'yellow', 'red', 'rainbow', 'orange', 'magenta', 'off'].entries()) { $(K, 'sw').children[i].click(); await w(700); ok('color ' + c, [D.col, $(K, 'sw').children[i].getAttribute('aria-pressed')], [c, 'true']); }
-  $(K, 'ht').click(); await w(900); ok('heating off keeps the cabin', [D.pw, D.heat, txt(K, 'state')], [true, false, 'Cabin on']);
-  $(K, 'ht').click(); await w(9000); $(K, 'end').click(); await w(900); ok('end session', [D.pw, D.heat, txt(K, 'state')], [false, false, 'Off']);
-  calls.length = 0; $(K, 'pw').click(); await w(9000); ok('cabin alone does not heat', [D.pw, D.heat, calls.some(c => c.includes('hvac'))], [true, false, false]);
-  $(K, 'ht').click(); await w(9000); D.pw = D.heat = D.lamp = false; D.min = 1; S.push(); ok('timer end', txt(K, 'state'), 'Off');
+  for (const [i, c] of ['white', 'purple', 'blue', 'cyan', 'green', 'yellow', 'red', 'rainbow', 'orange', 'magenta', 'off'].entries()) { $(K, 'sw').children[i].click(); await w(1600); ok('color ' + c, [D.col, $(K, 'sw').children[i].getAttribute('aria-pressed')], [c, 'true']); }
+  calls.length = 0; for (const i of [1, 2, 3, 6]) { $(K, 'sw').children[i].click(); await w(100); } await w(2600); ok('quick clicks: only the last color is sent after the first', [D.col, calls.length], ['red', 2]);
+  $(K, 'ht').click(); await w(2600); ok('heating off keeps the cabin', [D.pw, D.heat, txt(K, 'state')], [true, false, 'Cabin on']);
+  $(K, 'ht').click(); await w(20000); $(K, 'end').click(); await w(2600); ok('end session', [D.pw, D.heat, txt(K, 'state')], [false, false, 'Off']);
+  calls.length = 0; $(K, 'pw').click(); await w(20000); ok('cabin alone does not heat', [D.pw, D.heat, calls.some(c => c.includes('hvac'))], [true, false, false]);
+  $(K, 'ht').click(); await w(20000); D.pw = D.heat = D.lamp = false; D.min = 1; S.push(); ok('timer end', txt(K, 'state'), 'Off');
   S.fail = true; $(K, 'pw').click(); await w(1000); ok('error shown', [$(K, 'msg').hidden, $(K, 'pw').disabled], [false, false]); S.fail = false;
   S.dead = true; S.push(); ok('unavailable', [txt(K, 'state'), $(K, 'go').disabled, txt(L, 'tsub')], ['Unavailable', true, 'Unavailable']);
+}
+async function lost() {
+  const S = sim(), D = S.D, K = S.add(FULL), pick = () => { $(K, 'sess').children[1].click(); $(K, 'sw').children[1].click(); };
+  pick(); await hold(K); S.lose = 2; await w(35000); ok('lost settings are sent again', [D.temp, D.min, D.col, $(K, 'msg').hidden], [60, 25, 'purple', true]);
+  $(K, 'end').click(); await w(3000); ok('off after end', [D.pw, D.heat], [false, false]);
+  slide(K, 'temp', 50); S.lose = 99; await hold(K); await w(60000); ok('settings never accepted: message', [$(K, 'msg').hidden, D.temp, $(K, 'go').disabled], [false, 60, false]); S.lose = 0;
+  $(K, 'end').click(); await w(3000); pick(); await hold(K); await w(3000); ok('can be ended while starting', [txt(K, 'state'), $(K, 'end').hidden, $(K, 'end').disabled], ['Starting the sauna', false, false]);
+  $(K, 'end').click(); await w(2600); ok('start stops at once', txt(K, 'state'), 'Off'); await w(30000); ok('stays off after that', [D.pw, D.heat, txt(K, 'state'), $(K, 'msg').hidden], [false, false, 'Off', true]);
+  $(K, 'pw').click(); await w(20000); S.calls.length = 0; $(K, 'sess').children[2].click(); await w(9000); ok('session chosen with the cabin on', [D.temp, D.min, S.calls.length], [60, 35, 2]);
 }
 async function minimal() {
   const S = sim({ led: {} }), D = S.D, K = S.add({ entity: 'climate.sauna' }), L = S.add({ entity: 'climate.sauna', layout: 'tile', name: '<b>x</b>' });
   ok('climate only: unused parts hidden', ['pw', 'ht', 'min', 'lamp', 'sw', 'sess', 'temp', 'go'].map(i => shown($(K, i))), [false, false, false, false, false, false, true, true]);
-  slide(K, 'temp', 55); await hold(K); await w(9000); ok('climate only: start', [D.heat, D.temp, S.calls], [true, 55, ['climate.set_hvac_mode=heat', 'climate.set_temperature=55']]);
+  slide(K, 'temp', 55); await hold(K); await w(20000); ok('climate only: start', [D.heat, D.temp, S.calls], [true, 55, ['climate.set_hvac_mode=heat', 'climate.set_temperature=55']]);
   ok('climate only: running', [txt(K, 'state'), shown($(K, 'time')), shown($(K, 'end')), txt(L, 'tsub'), $(K, 'msg').hidden], ['Heating up', false, true, 'Heating to 55°', true]);
-  $(K, 'end').click(); await w(900); ok('climate only: end', [D.heat, S.calls.at(-1)], [false, 'climate.set_hvac_mode=off']); ok('name is escaped', L.shadowRoot.querySelector('.tile b').textContent, '<b>x</b>');
+  $(K, 'end').click(); await w(2600); ok('climate only: end', [D.heat, S.calls.at(-1)], [false, 'climate.set_hvac_mode=off']); ok('name is escaped', L.shadowRoot.querySelector('.tile b').textContent, '<b>x</b>');
 }
 async function variants() {
   const F = sim({ unit: '°F', lang: 'en-US', tf: '12', attrs: { min_temp: 86, max_temp: 150, target_temp_step: 1 }, D: { temp: 120, cur: 90 } }), K = F.add(FULL);
@@ -84,7 +103,7 @@ async function variants() {
   ok('all swatches', swatches(sim().add(FULL)), 11);
   const M = sim({ attrs: { hvac_modes: ['off', 'heat_cool'] } }), X = M.add({ ...FULL, sessions: [{ name: '<i>A</i>', temperature: 90, minutes: 90 }, { name: 'B', minutes: 5 }] });
   ok('own sessions', [...$(X, 'sess').children].map(b => b.textContent), ['<i>A</i>90°, 90 min', 'B5 min']); $(X, 'sess').children[0].click(); ok('limits respected', [txt(X, 'tempo'), txt(X, 'mino')], ['65°C', '60 min']);
-  await hold(X); await w(9000); ok('other heating mode', [M.calls[0], txt(X, 'state')], ['climate.set_hvac_mode=heat_cool', 'Heating up']);
+  await hold(X); await w(20000); ok('other heating mode', [M.calls[0], txt(X, 'state')], ['climate.set_hvac_mode=heat_cool', 'Heating up']);
   ok('config errors', [thrown({}), thrown({ entity: 'switch.x' }), thrown({ entity: 'climate.x', layout: 'big' }), thrown({ entity: 'climate.x', sessions: {} })].map(m => m.startsWith('infrared-sauna-card:')), [true, true, true, true]);
   const h = sim().hass(); h.entities = Object.fromEntries(Object.keys(h.states).map(e => [e, { device_id: 'd1' }])); h.states['climate.living_room'] = h.states['climate.sauna']; ok('suggested configuration', Card.getStubConfig(h), FULL); ok('no climate entity', Card.getStubConfig({ states: {} }), { entity: '' });
   const f = Card.getConfigForm(), names = f.schema.map(s => s.name); ok('editor has a label for every field', names.filter(n => !f.computeLabel({ name: n })), []);
@@ -97,7 +116,7 @@ async function variants() {
     if (q.get('only') !== 'tile') S.add(FULL); if (q.get('only') !== 'card') S.add({ ...FULL, layout: 'tile' }).style.marginTop = '12px'; return;
   }
   const part = async f => { try { await f(); } catch (e) { out.push('BAD ' + f.name + ' crashed: ' + e.stack); } document.getElementById('c').textContent = ''; };
-  await part(full); await part(minimal); await part(variants);
+  await part(full); await part(lost); await part(minimal); await part(variants);
   document.getElementById('o').textContent = out.join('\n') + '\nDONE';
   if (location.search === '?report') await fetch('/report', { method: 'POST', body: out.join('\n') });
 })();

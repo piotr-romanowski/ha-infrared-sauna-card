@@ -29,7 +29,7 @@ const server = createServer((req, res) => {
   } else if (files[path]) { res.setHeader('Content-Type', files[path]); res.end(readFileSync(new URL('..' + path, import.meta.url))); } else { res.statusCode = 404; res.end(); }
 });
 server.listen(0, '127.0.0.1', () => {
-  const p = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', ...(process.env.CI ? ['--no-sandbox'] : []), `--user-data-dir=${profile}`, '--virtual-time-budget=180000', '--dump-dom',
+  const p = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', ...(process.env.CI ? ['--no-sandbox'] : []), `--user-data-dir=${profile}`, '--virtual-time-budget=600000', '--dump-dom',
     `http://127.0.0.1:${server.address().port}/test/test.html?report`], { stdio: 'ignore' });
   p.on('error', e => finish('Chrome did not start: ' + e.message, 2));
 });

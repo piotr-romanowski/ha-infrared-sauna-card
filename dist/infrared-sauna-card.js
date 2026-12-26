@@ -1,6 +1,6 @@
-/*! infrared-sauna-card 0.1.0 | MIT License | https://github.com/piotr-romanowski/ha-infrared-sauna-card */
+/*! infrared-sauna-card 0.1.1 | MIT License | https://github.com/piotr-romanowski/ha-infrared-sauna-card */
 {
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const TEXT = {
   en: {
     unavailable: 'Unavailable', offline: 'no connection', ready: 'Ready', heating: 'Heating up', ending: 'Session is ending', cabinOn: 'Cabin on', off: 'Off',
@@ -39,6 +39,9 @@ const colorAt = ([hue, sat]) => sat < 20 ? 'white' : COLORS.filter(c => c[1]?.[1
 const hasColor = l => (l?.attributes.supported_color_modes || []).some(m => ['hs', 'rgb', 'rgbw', 'rgbww', 'xy'].includes(m));
 const bad = s => !s || ['unavailable', 'unknown'].includes(s.state);
 const BARS = 9;
+const GAP = 800; // ms between commands
+const WAKE = 4500; // ms after the start in which a sauna may ignore settings and set its own lights
+const SETTLE = 5600; // ms after which integrations stop showing what was sent and show what the sauna accepted
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const heater = x => `<rect x="${x}" y="82" width="62" height="136" rx="5" fill="#2a1710" stroke="#6b3a20" stroke-width="3"/>` + Array.from({ length: BARS }, (_, i) => `<rect class="el" data-i="${i}" x="${x + 9}" y="${202 - i * 14}" width="44" height="7" rx="3.5"/>`).join('');
@@ -152,7 +155,17 @@ class InfraredSaunaCard extends HTMLElement {
   // Current states straight from HA: the card may be removed from the page while the sauna is starting
   _live() { return appHass() || this._hass; }
   _st(k, h = this._hass) { return h.states[this._ids[k]]; }
-  _call(k, service, data = {}) { const e = this._ids[k]; return this._hass.callService(e.split('.')[0], service, { entity_id: e, ...data }); }
+  // One command at a time with a pause between them: some controllers lose commands that arrive together
+  _call(k, service, data = {}) {
+    const e = this._ids[k], key = k === 'climate' ? service : k, id = {}; (this._newest ||= {})[key] = id;
+    const job = (this._queue || Promise.resolve()).then(async () => {
+      await sleep(Math.max(0, (this._sent || 0) + GAP - Date.now()));
+      if (this._newest[key] !== id) return; // replaced by a newer choice while waiting
+      try { return await this._live().callService(e.split('.')[0], service, { entity_id: e, ...data }); } finally { this._sent = Date.now(); }
+    });
+    this._queue = job.catch(() => {});
+    return job;
+  }
   get _unit() { return this._hass.config?.unit_system?.temperature || '°C'; }
   _rainbow(l) { return this._cfg.rainbow_effect || (l?.attributes.effect_list || []).find(e => RAINBOW_NAME.test(e)); }
   _sessions() {
@@ -199,34 +212,38 @@ class InfraredSaunaCard extends HTMLElement {
   async _try(f) { try { this._msg = ''; await f(); } catch (e) { this._msg = 'errCall'; this._render(); } }
   async _until(f, ms) { const end = Date.now() + ms; while (Date.now() < end) { if (f(this._read(this._live()))) return true; await sleep(250); } return false; }
 
+  // Makes Home Assistant show the real values now, it may keep showing the sent ones until the sauna reports something
+  async _refresh() { try { await this._live().callService('homeassistant', 'update_entity', { entity_id: Object.values(this._ids) }); await sleep(400); } catch (e) { /* the next report will do */ } }
+
   // Some saunas ignore the time and temperature while the cabin is off and reset the lights when it turns on,
   // so the choices stay in the card and are sent after the sauna has started.
   async _start(heat) {
     if (this._busy) return;
     const v = this._view(), was = this._read(), has = this._ids, look = was.pw ? {} : { ...(has.led && { col: v.col }), ...(has.lamp && { lamp: v.lamp }) };
     const modes = this._st('climate')?.attributes.hvac_modes || [], mode = modes.includes('heat') ? 'heat' : modes.find(m => m !== 'off') || 'heat';
-    this._busy = heat ? 'startSauna' : 'startCabin'; let warn = ''; this._render();
+    this._busy = heat ? 'startSauna' : 'startCabin'; this._abort = false; let warn = ''; this._render();
     await this._try(async () => {
       try {
         if (heat) await this._call('climate', 'set_hvac_mode', { hvac_mode: mode }); else await this._call('power', 'turn_on');
         if (!await this._until(s => s.pw && (!heat || s.on), 10000)) throw new Error('timeout');
-        await sleep(1200); // time for the sauna to apply its own start-up lights
-        for (let i = 0; i < 2; i++) {
-          const n = this._read(this._live()); if (!n.pw) return;
-          if (n.temp !== v.temp) await this._send('temp', v.temp);
-          if (has.timer && n.min !== v.min && !(i && n.min === v.min - 1)) await this._send('min', v.min); // may have counted down a minute by now
-          for (const k in look) if (n[k] !== look[k]) await this._send(k, look[k]);
-          await sleep(2500);
+        await this._until(() => this._abort, WAKE);
+        for (let i = 0; i < 4; i++) {
+          if (i) { await this._until(() => this._abort, SETTLE); await this._refresh(); }
+          const n = this._read(this._live()), todo = []; if (this._abort || !n.pw) break;
+          if (n.temp !== v.temp) todo.push(['temp', v.temp]);
+          if (has.timer && n.min !== v.min && !(i && n.min === v.min - 1)) todo.push(['min', v.min]); // may have counted down a minute by now
+          for (const k in look) if (n[k] !== look[k]) todo.push([k, look[k]]);
+          if (!todo.length && i) break;
+          if (i === 3) { warn = 'errConfirm'; break; }
+          for (const [k, x] of todo) if (!this._abort) await this._send(k, x);
         }
-        const n = this._read(this._live());
-        if (n.pw && (n.temp !== v.temp || (has.timer && !(Math.abs(n.min - v.min) <= 1)))) warn = 'errConfirm';
         this._draft = {};
       } finally { this._busy = ''; }
     });
     if (warn) this._msg = warn;
     this._render();
   }
-  async _stop(all) { this._draft = {}; await this._try(async () => { await this._call('climate', 'set_hvac_mode', { hvac_mode: 'off' }); if (all && this._ids.power) await this._call('power', 'turn_off'); }); this._render(); }
+  async _stop(all) { this._abort = true; this._draft = {}; this._pend = {}; await this._try(async () => { await this._call('climate', 'set_hvac_mode', { hvac_mode: 'off' }); if (all && this._ids.power) await this._call('power', 'turn_off'); }); this._render(); }
 
   _build() {
     const r = this.shadowRoot, c = this._cfg, x = textOf(this._hass), has = this._ids; this._built = true;
@@ -306,7 +323,9 @@ class InfraredSaunaCard extends HTMLElement {
     const l = this._st('led'), fx = this._rainbow(l), rgbLed = hasColor(l), out = bad(l);
     [...this.$('sw').children].forEach((b, i) => { const id = COLORS[i][0]; b.hidden = !out && !(['white', 'off'].includes(id) || (id === 'rainbow' ? fx : rgbLed)); b.setAttribute('aria-pressed', id === s.col); b.disabled = dis || out; });
     T('ctitle', s.pw ? x.color : x.colorStart); T('cname', x.colors[s.col]); T('gol', this._busy ? x.starting : this._held ? x.holding : x.hold);
-    for (const id of ['go', 'lamp', 'pw', 'ht', 'end']) this.$(id).disabled = dis;
+    for (const id of ['go', 'lamp']) this.$(id).disabled = dis;
+    // Turning off works also while the sauna is starting
+    for (const [id, on] of [['pw', s.pw], ['ht', s.on], ['end', s.on]]) this.$(id).disabled = !s.ok || (!!this._busy && !on);
     const rgb = getComputedStyle(this.$('probe')).color.match(/[\d.]+/g); if (rgb) { const [r, g, b] = rgb.map(v => (v / 255) ** 2.2); this.style.setProperty('--on', .2126 * r + .7152 * g + .0722 * b > .18 ? '#14100a' : '#fff'); }
   }
 }
