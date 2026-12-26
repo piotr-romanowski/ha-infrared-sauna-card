@@ -1,6 +1,6 @@
-/*! infrared-sauna-card 0.1.1 | MIT License | https://github.com/piotr-romanowski/ha-infrared-sauna-card */
+/*! infrared-sauna-card 0.1.2 | MIT License | https://github.com/piotr-romanowski/ha-infrared-sauna-card */
 {
-const VERSION = '0.1.1';
+const VERSION = '0.1.2';
 const TEXT = {
   en: {
     unavailable: 'Unavailable', offline: 'no connection', ready: 'Ready', heating: 'Heating up', ending: 'Session is ending', cabinOn: 'Cabin on', off: 'Off',

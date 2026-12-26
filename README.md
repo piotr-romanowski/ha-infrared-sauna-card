@@ -1,6 +1,6 @@
 # Infrared Sauna Card
 
-A Home Assistant dashboard card for an infrared sauna. Pick a session, hold the button to start, and see the temperature and the time left at a glance.
+A Home Assistant dashboard card for an infrared sauna with a **Tuya** controller (Tuya Smart or Smart Life app). Pick a session, hold the button to start, and see the temperature and the time left at a glance.
 
 [Polska wersja](README.pl.md)
 
@@ -20,16 +20,16 @@ Only the thermostat is required. Parts of the card without an entity are hidden.
 
 ## Installation
 
-### HACS
+### Marketplace or HACS
 
-1. In HACS open the menu in the top right corner and choose **Custom repositories**.
-2. Add `https://github.com/piotr-romanowski/ha-infrared-sauna-card` with the type **Dashboard**.
-3. Find **Infrared Sauna Card**, download it and reload the browser.
+1. Home Assistant 2026.11 or newer: go to **Settings > Marketplace** and select **Add from link**. Older versions: in HACS open the menu in the top right corner and choose **Custom repositories**.
+2. Add `https://github.com/piotr-romanowski/ha-infrared-sauna-card`. If you are asked for the type, choose **Dashboard**.
+3. Find **Infrared Sauna Card**, install it and reload the browser.
 
 ### Manual
 
-1. Copy `dist/infrared-sauna-card.js` to `config/www/`.
-2. In **Settings > Dashboards > Resources** add `/local/infrared-sauna-card.js` as a **JavaScript module**.
+1. Copy `dist/ha-infrared-sauna-card.js` to `config/www/`.
+2. In **Settings > Dashboards > Resources** add `/local/ha-infrared-sauna-card.js` as a **JavaScript module**.
 
 Home Assistant 2025.7 or newer is needed for the visual editor.
 
@@ -89,7 +89,9 @@ navigation_path: /lovelace/sauna
 
 ## Which saunas
 
-I made it for a sauna with a generic Tuya controller, connected with [Tuya Local](https://github.com/make-all/tuya-local), and that is the only one I have tested it on. It uses only standard Home Assistant entities, so it should work with others too. If it does not work with yours, please open an issue with your entities and their attributes.
+I made it for a sauna with a generic Tuya controller, connected with [Tuya Local](https://github.com/make-all/tuya-local), and that is the only one I have tested it on. Tuya Local does not include a configuration for this sauna yet. Until it does, you can use [mine](https://github.com/piotr-romanowski/tuya-local/blob/add-infrared-sauna/custom_components/tuya_local/devices/infrared_sauna.yaml).
+
+The card uses only standard Home Assistant entities, so it may work with other saunas too. If it does not work with yours, please open an issue with your entities and their attributes.
 
 ## Safety
 
@@ -99,7 +101,7 @@ The card can turn on a heater remotely. Check that nothing is lying on or near t
 
 There is no build step. Open `test/test.html#heat` in a browser to see the card with a simulated sauna (`#off` and `#ready` work too; add `&theme=light` or `&lang=pl`). Run the checks with `node test/run.mjs`; they need Node.js and Chrome.
 
-To add a language, copy the `en` block in `dist/infrared-sauna-card.js` and translate it.
+To add a language, copy the `en` block in `dist/ha-infrared-sauna-card.js` and translate it.
 
 ## License
 

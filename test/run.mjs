@@ -9,7 +9,7 @@ const chrome = [process.env.CHROME, '/usr/bin/google-chrome', '/usr/bin/chromium
   'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find(p => p && existsSync(p));
 if (!chrome) { console.error('Chrome not found. Set the CHROME variable to its path.'); process.exit(2); }
 
-const files = { '/test/test.html': 'text/html', '/dist/infrared-sauna-card.js': 'text/javascript' };
+const files = { '/test/test.html': 'text/html', '/dist/ha-infrared-sauna-card.js': 'text/javascript' };
 const profile = mkdtempSync(join(tmpdir(), 'sauna-card-'));
 const finish = async (text, code) => {
   console.log(text); server.close(); server.closeAllConnections();

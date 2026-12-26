@@ -7,7 +7,7 @@ body.light{background:#f1f3f5;--primary-text-color:#212121;--secondary-text-colo
 #o{color:var(--primary-text-color);white-space:pre-wrap;font-size:13px}</style>
 <home-assistant></home-assistant><div id="c"></div><pre id="o"></pre>
 <script>customElements.define('ha-card', class extends HTMLElement { connectedCallback() { this.style.cssText = 'display:block;background:var(--card-background-color);border-radius:12px'; } }); // stand-in for the HA element</script>
-<script src="../dist/infrared-sauna-card.js"></script>
+<script src="../dist/ha-infrared-sauna-card.js"></script>
 <script>
 const HA = document.querySelector('home-assistant'), Card = customElements.get('infrared-sauna-card');
 const FULL = { entity: 'climate.sauna', power_entity: 'switch.sauna_power', timer_entity: 'number.sauna_timer', light_entity: 'light.sauna_ceiling', color_light_entity: 'light.sauna_color' };

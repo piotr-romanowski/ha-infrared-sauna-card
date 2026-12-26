@@ -1,6 +1,6 @@
 # Infrared Sauna Card
 
-Karta sauny na podczerwień do Home Assistanta. Wybierasz sesję, przytrzymujesz przycisk i od razu widzisz temperaturę oraz pozostały czas.
+Karta do Home Assistanta dla sauny na podczerwień ze sterownikiem **Tuya** (aplikacja Tuya Smart lub Smart Life). Wybierasz sesję, przytrzymujesz przycisk i od razu widzisz temperaturę oraz pozostały czas.
 
 [English version](README.md)
 
@@ -13,11 +13,11 @@ Karta sauny na podczerwień do Home Assistanta. Wybierasz sesję, przytrzymujesz
 
 Wymagany jest tylko termostat. Części karty bez podanej encji są ukryte.
 
-## Instalacja przez HACS
+## Instalacja
 
-1. W HACS otwórz menu w prawym górnym rogu i wybierz **Niestandardowe repozytoria**.
-2. Dodaj `https://github.com/piotr-romanowski/ha-infrared-sauna-card` z typem **Dashboard**.
-3. Znajdź **Infrared Sauna Card**, pobierz i odśwież przeglądarkę.
+1. Home Assistant 2026.11 lub nowszy: otwórz **Ustawienia > Marketplace** i wybierz dodawanie z linku (**Add from link**). Starsze wersje: w HACS otwórz menu w prawym górnym rogu i wybierz **Niestandardowe repozytoria**.
+2. Dodaj `https://github.com/piotr-romanowski/ha-infrared-sauna-card`. Jeśli pojawi się pytanie o typ, wybierz **Dashboard**.
+3. Znajdź **Infrared Sauna Card**, zainstaluj i odśwież przeglądarkę.
 
 Edytor w interfejsie wymaga Home Assistanta 2025.7 lub nowszego.
 
@@ -42,4 +42,4 @@ sessions:
 
 - Czas odlicza sauna, a nie karta. **Jeśli sauna sama się nie wyłącza, karta tego za nią nie zrobi.**
 - Karta zdalnie włącza grzejnik. Przed startem sprawdź, czy nic na nim ani przy nim nie leży, i nie traktuj Home Assistanta jako jedynego zabezpieczenia.
-- Sprawdziłem ją tylko na swojej saunie ze sterownikiem Tuya i integracją [Tuya Local](https://github.com/make-all/tuya-local).
+- Sprawdziłem ją tylko na swojej saunie ze sterownikiem Tuya i integracją [Tuya Local](https://github.com/make-all/tuya-local). Tuya Local nie ma jeszcze konfiguracji tej sauny; do tego czasu można użyć [mojej](https://github.com/piotr-romanowski/tuya-local/blob/add-infrared-sauna/custom_components/tuya_local/devices/infrared_sauna.yaml). Z innymi saunami karta może działać, ale tego nie sprawdzałem.
