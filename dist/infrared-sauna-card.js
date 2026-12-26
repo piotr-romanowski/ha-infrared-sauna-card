@@ -1,4 +1,4 @@
-/*! infrared-sauna-card 0.1.0 | MIT License | https://github.com/piotr-romanowski/infrared-sauna-card */
+/*! infrared-sauna-card 0.1.0 | MIT License | https://github.com/piotr-romanowski/ha-infrared-sauna-card */
 {
 const VERSION = '0.1.0';
 const TEXT = {
@@ -312,6 +312,6 @@ class InfraredSaunaCard extends HTMLElement {
 }
 if (!customElements.get('infrared-sauna-card')) customElements.define('infrared-sauna-card', InfraredSaunaCard);
 window.customCards = window.customCards || [];
-window.customCards.push({ type: 'infrared-sauna-card', name: 'Infrared Sauna Card', description: 'Infrared sauna: session, time, temperature and lights', documentationURL: 'https://github.com/piotr-romanowski/infrared-sauna-card' });
+window.customCards.push({ type: 'infrared-sauna-card', name: 'Infrared Sauna Card', description: 'Infrared sauna: session, time, temperature and lights', documentationURL: 'https://github.com/piotr-romanowski/ha-infrared-sauna-card' });
 console.info(`infrared-sauna-card ${VERSION}`);
 }

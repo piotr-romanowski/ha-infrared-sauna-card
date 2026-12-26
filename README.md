@@ -23,7 +23,7 @@ Only the thermostat is required. Parts of the card without an entity are hidden.
 ### HACS
 
 1. In HACS open the menu in the top right corner and choose **Custom repositories**.
-2. Add `https://github.com/piotr-romanowski/infrared-sauna-card` with the type **Dashboard**.
+2. Add `https://github.com/piotr-romanowski/ha-infrared-sauna-card` with the type **Dashboard**.
 3. Find **Infrared Sauna Card**, download it and reload the browser.
 
 ### Manual

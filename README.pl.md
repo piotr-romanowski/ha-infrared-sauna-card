@@ -16,7 +16,7 @@ Wymagany jest tylko termostat. Części karty bez podanej encji są ukryte.
 ## Instalacja przez HACS
 
 1. W HACS otwórz menu w prawym górnym rogu i wybierz **Niestandardowe repozytoria**.
-2. Dodaj `https://github.com/piotr-romanowski/infrared-sauna-card` z typem **Dashboard**.
+2. Dodaj `https://github.com/piotr-romanowski/ha-infrared-sauna-card` z typem **Dashboard**.
 3. Znajdź **Infrared Sauna Card**, pobierz i odśwież przeglądarkę.
 
 Edytor w interfejsie wymaga Home Assistanta 2025.7 lub nowszego.
